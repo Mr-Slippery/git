@@ -107,7 +107,21 @@ static void store_credential_file(const char *fn, struct credential *c)
 					is_rfc3986_reserved_or_unreserved);
 	}
 
-	rewrite_credential_file(fn, c, &buf, 0);
+	/*
+	 * Skip the rewrite if the credential is already present in the
+	 * file.  Rewriting is always correct, but triggers a lock-file
+	 * and atomic rename(2) even when nothing changes.  That rename
+	 * fails when the file is bind-mounted into a container, and the
+	 * overhead is needless in the common case where the credential
+	 * was already stored (e.g. every successful "git fetch").
+	 *
+	 * We match with match_password=1 so that a password rotation —
+	 * same host/username, new password — still triggers a rewrite
+	 * to update the stored value.
+	 */
+	if (!parse_credential_file(fn, c, NULL, NULL, 1))
+		rewrite_credential_file(fn, c, &buf, 0);
+
 	strbuf_release(&buf);
 }
 
@@ -153,7 +167,8 @@ static void remove_credential(const struct string_list *fns, struct credential *
 	if (!c->protocol && !c->host && !c->path && !c->username)
 		return;
 	for_each_string_list_item(fn, fns)
-		if (!access(fn->string, F_OK))
+		if (!access(fn->string, F_OK) &&
+		    parse_credential_file(fn->string, c, NULL, NULL, 1))
 			rewrite_credential_file(fn->string, c, NULL, 1);
 }
 
