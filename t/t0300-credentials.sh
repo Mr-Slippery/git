@@ -1056,4 +1056,50 @@ test_expect_success 'interactive prompt is sanitized' '
 	EOF
 '
 
+# Tests for credential-store no-op rewrite avoidance
+
+test_expect_success 'credential-store: store does not rewrite file for existing credential' '
+	store="$TRASH_DIRECTORY/rewrite-store" &&
+	echo "https://user:pass@example.com" >"$store" &&
+	inode_before=$(stat -c "%i" "$store" 2>/dev/null ||
+		       stat -f "%i" "$store") &&
+	git credential-store --file="$store" store <<-EOF &&
+	protocol=https
+	host=example.com
+	username=user
+	password=pass
+	EOF
+	inode_after=$(stat -c "%i" "$store" 2>/dev/null ||
+		      stat -f "%i" "$store") &&
+	test "$inode_before" = "$inode_after"
+'
+
+test_expect_success 'credential-store: store rewrites file when password changes' '
+	store="$TRASH_DIRECTORY/rewrite-store-newpass" &&
+	echo "https://user:oldpass@example.com" >"$store" &&
+	git credential-store --file="$store" store <<-EOF &&
+	protocol=https
+	host=example.com
+	username=user
+	password=newpass
+	EOF
+	grep -q "https://user:newpass@example.com" "$store"
+'
+
+test_expect_success 'credential-store: erase does not rewrite file when credential absent' '
+	store="$TRASH_DIRECTORY/rewrite-erase" &&
+	echo "https://user:pass@example.com" >"$store" &&
+	inode_before=$(stat -c "%i" "$store" 2>/dev/null ||
+		       stat -f "%i" "$store") &&
+	git credential-store --file="$store" erase <<-EOF &&
+	protocol=https
+	host=example.com
+	username=other
+	password=pass
+	EOF
+	inode_after=$(stat -c "%i" "$store" 2>/dev/null ||
+		      stat -f "%i" "$store") &&
+	test "$inode_before" = "$inode_after"
+'
+
 test_done
